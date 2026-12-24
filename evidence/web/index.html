@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Evidence · Dataset studio</title
+  ><link rel="stylesheet" href="/console.css" />
+  <body>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+          <rect width="36" height="36" rx="10" fill="#14644f" />
+          <path d="M9 10h18M9 17h12M9 24h18" stroke="white" stroke-width="3" />
+          <circle cx="26" cy="17" r="2" fill="#bcf58a" /></svg
+        >Evidence
+      </div>
+      <small data-fa="فضای داده">Dataset studio</small
+      ><span class="space"></span><button id="lang">فارسی</button
+      ><button id="logout" hidden data-fa="خروج">Sign out</button>
+    </header>
+    <main>
+      <form id="login" class="panel">
+        <div class="eyebrow">MCP / CSV</div>
+        <h1 data-fa="ورود به فضای داده">Connect to your workspace</h1>
+        <p
+          data-fa="کلید دسترسی را وارد کنید. این کلید در مرورگر ذخیره نمی‌شود."
+        >
+          Enter your reader or operator key. It stays in memory until you leave.
+        </p>
+        <label for="token" data-fa="کلید دسترسی">Access key</label
+        ><input
+          id="token"
+          type="password"
+          required
+          autocomplete="off"
+          dir="ltr"
+        />
+        <button class="primary" data-fa="ورود">Connect →</button>
+      </form>
+      <div id="workspace" hidden>
+        <div class="line">
+          <h1 data-fa="جستجوی داده">Explore records</h1>
+          <span class="space"></span
+          ><button id="refresh" data-fa="تازه‌سازی">↻ Refresh</button
+          ><button class="primary admin" id="upload" data-fa="بارگذاری فایل">
+            ＋ Import CSV
+          </button>
+        </div>
+        <div class="layout">
+          <aside>
+            <div class="line">
+              <h2 data-fa="مجموعه‌ها">Datasets</h2>
+              <span id="total"></span>
+            </div>
+            <div id="datasets"></div>
+            <details class="admin">
+              <summary data-fa="ابزارها">Connected tools</summary>
+              <div id="tools"></div>
+            </details>
+          </aside>
+          <section>
+            <div class="panel" id="selected">
+              <div class="line">
+                <h2 id="title"></h2>
+                <span class="space"></span>
+                <div id="manage" class="admin"></div>
+              </div>
+              <p id="info"></p>
+              <form id="search">
+                <div class="line">
+                  <input
+                    id="question"
+                    dir="auto"
+                    placeholder="Search in English or Persian…"
+                    data-placeholder="جستجو در داده‌ها…"
+                    maxlength="256"
+                  /><button class="primary" data-fa="جستجو">Search</button>
+                </div>
+                <div class="grid">
+                  <label
+                    ><span data-fa="روش جستجو">Retrieval</span
+                    ><select id="method">
+                      <option value="auto">Auto</option>
+                      <option value="hybrid">Hybrid RRF</option>
+                      <option value="dense">Semantic</option>
+                      <option value="lexical">Keywords</option>
+                    </select></label
+                  >
+                  <label
+                    ><span data-fa="ستون پاسخ">Answer field</span
+                    ><select id="field"></select
+                  ></label>
+                  <label
+                    ><span data-fa="مدل پاسخ">Answer provider</span
+                    ><select id="model"></select
+                  ></label>
+                </div>
+                <div class="admin">
+                  <button type="button" id="check" data-fa="آزمایش اتصال مدل">
+                    Test model connection</button
+                  ><small
+                    id="modelHint"
+                    data-fa="مدل‌های مجاز از تنظیمات سرور خوانده می‌شوند. انتخاب مدل خارجی رکورد اول را برای آن ارسال می‌کند."
+                    >Choose a server-approved model above. An API model receives
+                    the first matching record. Test with synthetic data
+                    first.</small
+                  >
+                </div>
+                <details>
+                  <summary data-fa="فیلتر و محاسبه">Filter & aggregate</summary>
+                  <div class="grid">
+                    <label
+                      ><span data-fa="ستون">Filter field</span
+                      ><select id="filter"></select
+                    ></label>
+                    <label
+                      ><span data-fa="عملگر">Operator</span
+                      ><select id="op">
+                        <option value="eq">=</option>
+                        <option value="gt">&gt;</option>
+                        <option value="lt">&lt;</option>
+                        <option value="gte">≥</option>
+                        <option value="lte">≤</option>
+                      </select></label
+                    >
+                    <label
+                      ><span data-fa="مقدار">Value</span
+                      ><input id="value" dir="auto"
+                    /></label>
+                    <label
+                      ><span data-fa="محاسبه">Metric</span
+                      ><select id="metric">
+                        <option value="">Records</option>
+                        <option>count</option>
+                        <option>sum</option>
+                        <option>avg</option>
+                        <option>min</option>
+                        <option>max</option>
+                      </select></label
+                    >
+                    <label
+                      ><span data-fa="گروه‌بندی">Group by</span
+                      ><select id="group"></select
+                    ></label>
+                  </div>
+                  <p
+                    data-fa="محاسبه روی همه ردیف‌های فیلتر شده انجام می‌شود. ستون پاسخ را برای محاسبه عددی انتخاب کنید."
+                  >
+                    Metrics use the answer field and all filtered rows, ignoring
+                    the search text.
+                  </p>
+                </details>
+              </form>
+            </div>
+            <div id="results"></div>
+          </section>
+        </div>
+      </div>
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <dialog id="importer">
+      <form id="import">
+        <div class="line">
+          <h2 data-fa="بارگذاری داده">Import records</h2>
+          <span class="space"></span
+          ><button type="button" id="cancel" aria-label="Close">✕</button>
+        </div>
+        <label
+          ><span data-fa="نام مجموعه">Dataset name</span
+          ><input
+            required
+            id="name"
+            pattern="[a-z][a-z0-9_\-]{0,47}"
+            placeholder="places"
+        /></label>
+        <label
+          ><span data-fa="روش ثبت">Operation</span
+          ><select id="mode">
+            <option value="replace">Complete snapshot</option>
+            <option value="upsert">Add or update by ID</option>
+            <option value="delete">Delete listed IDs</option>
+          </select></label
+        >
+        <label
+          ><span data-fa="شناسه اختیاری">Identity column (optional)</span
+          ><input id="key" placeholder="external_id or automatic hash"
+        /></label>
+        <label
+          >CSV · UTF-8<input
+            id="file"
+            type="file"
+            accept=".csv,text/csv"
+            required
+        /></label>
+        <label
+          ><input id="private" type="checkbox" />
+          <span data-fa="مجموعه جدید خصوصی باشد"
+            >Keep new dataset private</span
+          ></label
+        >
+        <p id="warning"></p>
+        <button class="primary" data-fa="ثبت داده">Import records</button>
+        <p id="progress" role="status"></p>
+      </form>
+    </dialog>
+    <script src="/console.js"></script>
+  </body>
+</html>

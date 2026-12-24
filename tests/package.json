@@ -1,0 +1,12 @@
+{
+  "name": "evidence-interoperability",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "devDependencies": {
+    "mcporter": "0.20.1",
+    "playwright-core": "1.66.1",
+    "prettier": "3.7.4"
+  }
+}

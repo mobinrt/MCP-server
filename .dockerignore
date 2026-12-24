@@ -3,5 +3,9 @@
 !uv.lock
 !evidence/
 !evidence/*.py
-!evidence/schema.sql
 evidence/__pycache__/
+!fetch_models.py
+!evidence/migrations/
+!evidence/migrations/*.sql
+!evidence/web/
+!evidence/web/*

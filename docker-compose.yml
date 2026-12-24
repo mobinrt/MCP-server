@@ -2,24 +2,42 @@ name: csv-evidence
 x-service: &service
   build: .
   read_only: true
+  tmpfs: ["/tmp:size=640m,mode=1777"]
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
-  mem_limit: 512m
+  mem_limit: 2g
   pids_limit: 128
+  volumes:
+    - ./.models:/app/.models:ro
   depends_on:
     db:
       condition: service_healthy
+x-db: &database
+  PGHOST: db
+  PGDATABASE: evidence
+  EMBEDDING_BACKEND: ${EMBEDDING_BACKEND:-minilm}
+  CSV_MAX_BYTES: ${CSV_MAX_BYTES:-134217728}
+  CSV_MAX_ROWS: ${CSV_MAX_ROWS:-250000}
+  MIN_COSINE: ${MIN_COSINE:-}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+  EMBEDDING_REVISION: ${EMBEDDING_REVISION:-}
+  EMBEDDING_KEY: ${EMBEDDING_KEY:-}
+  EMBEDDING_URL: ${EMBEDDING_URL:-}
 services:
   db:
-    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+    build:
+      context: .
+      dockerfile: Dockerfile.db
     environment:
       POSTGRES_DB: evidence
       POSTGRES_PASSWORD: ${EVIDENCE_ADMIN_PASSWORD:?required}
-      READER_PASSWORD: ${EVIDENCE_READER_PASSWORD:?required}
+      EVIDENCE_READER_PASSWORD: ${EVIDENCE_READER_PASSWORD:?required}
+      EVIDENCE_WRITER_PASSWORD: ${EVIDENCE_WRITER_PASSWORD:?required}
     volumes:
       - snapshots:/var/lib/postgresql/data
-      - ./evidence/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./init-reader.sh:/docker-entrypoint-initdb.d/02-reader.sh:ro
+      - ./evidence/migrations/001.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./evidence/migrations/002.sql:/docker-entrypoint-initdb.d/02-upgrade.sql:ro
+      - ./init-reader.sh:/docker-entrypoint-initdb.d/03-reader.sh:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "evidence"]
       interval: 2s
@@ -28,28 +46,36 @@ services:
   server:
     <<: *service
     environment:
-      PGHOST: db
+      <<: *database
       PGUSER: evidence_reader
-      PGDATABASE: evidence
       PGPASSWORD: ${EVIDENCE_READER_PASSWORD:?required}
+      EVIDENCE_WRITER_PASSWORD: ${EVIDENCE_WRITER_PASSWORD:?required}
       EVIDENCE_KEY: ${EVIDENCE_KEY:?required}
-      EVIDENCE_DATASETS: ${EVIDENCE_DATASETS:-places}
+      EVIDENCE_ADMIN_KEY: ${EVIDENCE_ADMIN_KEY:-}
+      EVIDENCE_PRIVILEGED_KEY: ${EVIDENCE_PRIVILEGED_KEY:-}
       EVIDENCE_HOSTS: ${EVIDENCE_HOSTS:-}
       EVIDENCE_ORIGINS: ${EVIDENCE_ORIGINS:-}
+      WEATHER_KEY: ${WEATHER_KEY:-}
+      WEATHER_URL: ${WEATHER_URL:-https://api.open-meteo.com/v1/forecast}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_URL: ${MODEL_URL:-}
+      MODEL_KEY: ${MODEL_KEY:-}
+      API_MODEL_NAME: ${API_MODEL_NAME:-}
+      API_MODEL_URL: ${API_MODEL_URL:-}
+      API_MODEL_KEY: ${API_MODEL_KEY:-}
     ports: ["127.0.0.1:${EVIDENCE_PORT:-8765}:8765"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/ready',timeout=5)"]
       interval: 5s
       timeout: 7s
-      retries: 10
+      retries: 12
   operator:
     <<: *service
     profiles: [admin]
     environment:
-      PGHOST: db
-      PGUSER: postgres
-      PGDATABASE: evidence
-      PGPASSWORD: ${EVIDENCE_ADMIN_PASSWORD:?required}
-    command: ["migrate"]
+      <<: *database
+      PGUSER: evidence_writer
+      PGPASSWORD: ${EVIDENCE_WRITER_PASSWORD:?required}
+    command: ["catalog"]
 volumes:
   snapshots:

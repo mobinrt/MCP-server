@@ -1,20 +1,18 @@
 """One authoritative snapshot per dataset. No external index or background jobs."""
 
-import csv
-import hashlib
-import io
+import os
 import re
 import unicodedata
-from typing import Annotated
+from typing import Annotated, Literal
 
 import psycopg
-from psycopg.types.json import Jsonb
+from psycopg.rows import class_row
 from pydantic import BaseModel, Field, TypeAdapter
+
+from . import embeddings
 
 Dataset = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_-]{0,47}$")]
 dataset_name = TypeAdapter(Dataset)
-MAX_BYTES = 8 * 1024 * 1024
-MAX_ROWS = 10000
 
 
 class Metadata(BaseModel):
@@ -22,6 +20,12 @@ class Metadata(BaseModel):
     revision: str
     records: int
     headers: list[str]
+    generation: int
+    identity_column: str | None
+    encoder: str | None
+    published: bool
+    archived: bool = False
+    source_kind: str = "csv"
 
 
 class Hit(BaseModel):
@@ -34,6 +38,7 @@ class Results(BaseModel):
     dataset: str
     revision: str
     hits: list[Hit]
+    method: str = "lexical"
 
 
 def tokens(text: str) -> list[str]:
@@ -47,124 +52,213 @@ def tokens(text: str) -> list[str]:
     )
 
 
-def parse(raw: bytes) -> tuple[list[str], dict[str, tuple[dict[str, str], str]]]:
-    if len(raw) > MAX_BYTES or b"\x00" in raw:
-        raise ValueError("invalid or oversized snapshot")
-    reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
-    headers = [h.strip() for h in next(reader, [])]
-    if not (
-        2 <= len(headers) <= 32
-        and len(set(headers)) == len(headers)
-        and "external_id" in headers
-        and all(0 < len(h) <= 64 for h in headers)
-    ):
-        raise ValueError("require 2–32 unique named columns including external_id")
-    rows = {}
-    for i, row in enumerate(reader, 1):
-        if i > MAX_ROWS or len(row) != len(headers) or sum(map(len, row)) > 4096:
-            raise ValueError(f"invalid shape or limit at record {i}")
-        fields = dict(zip(headers, row, strict=True))
-        key = fields.pop("external_id").strip()
-        terms = tokens(" ".join(fields.values()))
-        if (
-            not key
-            or len(key) > 128
-            or key in rows
-            or not terms
-            or max(map(len, terms)) > 256
-        ):
-            raise ValueError(f"invalid ID, duplicate or unsearchable record {i}")
-        rows[key] = (fields, " ".join(tokens(key) + terms))
-    if not rows:
-        raise ValueError("refusing empty replacement")
-    return headers, rows
+class Filter(BaseModel, extra="forbid"):
+    column: str = Field(min_length=1, max_length=128)
+    op: Literal["eq", "gt", "lt", "gte", "lte"] = "eq"
+    value: str = Field(max_length=256)
 
 
-def connect(*, write: bool = False) -> psycopg.Connection:
+Filters = Annotated[list[Filter], Field(max_length=8)]
+Method = Literal["auto", "lexical", "dense", "hybrid"]
+Operation = Literal["count", "sum", "avg", "min", "max"]
+
+
+class Bucket(BaseModel):
+    group: str | None
+    value: str | None
+    rows: int
+    numeric_rows: int
+
+
+class Summary(BaseModel):
+    dataset: str
+    revision: str
+    buckets: list[Bucket]
+    truncated: bool
+
+
+def credentials(write=False, admin=False):
+    params = {}
+    if not admin and os.getenv("EVIDENCE_WRITER_PASSWORD") and write:
+        params = dict(
+            user="evidence_writer", password=os.environ["EVIDENCE_WRITER_PASSWORD"]
+        )
+    elif not admin and not write and os.getenv("EVIDENCE_READER_PASSWORD"):
+        params = dict(
+            user="evidence_reader", password=os.environ["EVIDENCE_READER_PASSWORD"]
+        )
+    return params
+
+
+def connect(*, write=False, admin=False):
     return psycopg.connect(
+        **credentials(write, admin),
         connect_timeout=4,
-        options="-c lock_timeout=5000 -c statement_timeout=15000 -c idle_in_transaction_session_timeout=30000 -c default_transaction_read_only="
-        + ("off" if write else "on"),
+        options="-c lock_timeout=5000 -c statement_timeout=30000 -c idle_in_transaction_session_timeout=90000 -c default_transaction_read_only="
+        + ("off" if write or admin else "on"),
     )
 
 
-def replace(conn: psycopg.Connection, name: str, raw: bytes) -> Metadata:
-    """Caller owns the outer commit. Lock covers comparison through publication."""
-    dataset_name.validate_python(name)
-    headers, rows = parse(raw)
-    revision = hashlib.sha256(raw).hexdigest()
-    info = Metadata(name=name, revision=revision, records=len(rows), headers=headers)
-    with conn.transaction():
-        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))", (name,))
-        old = conn.execute(
-            "SELECT revision FROM evidence_v1.datasets WHERE name=%s", (name,)
-        ).fetchone()
-        if old and old[0] == revision:
-            return info
-        conn.execute(
-            """INSERT INTO evidence_v1.datasets VALUES (%s,%s,%s,%s)
-          ON CONFLICT(name) DO UPDATE SET revision=excluded.revision,
-          records=excluded.records, headers=excluded.headers""",
-            (name, revision, len(rows), headers),
+def ready():
+    embeddings.check_configuration()
+    with connect() as conn:
+        conn.execute("""SELECT d.generation,r.search,r.embedding FROM evidence_v1.datasets d
+            JOIN evidence_v1.documents r ON r.dataset=d.name LIMIT 0""")
+
+
+def catalog(*, manage=False, name=None) -> list[Metadata]:
+    with (
+        connect(write=manage) as conn,
+        conn.cursor(row_factory=class_row(Metadata)) as cursor,
+    ):
+        result = cursor.execute(
+            """SELECT name,revision,records,headers,generation,identity_column,encoder,published,archived,source_kind
+             FROM evidence_v1.datasets WHERE (%s OR (published AND NOT archived))
+             AND (%s::text IS NULL OR name=%s) ORDER BY name""",
+            (manage, name, name),
         )
-        conn.execute("DELETE FROM evidence_v1.documents WHERE dataset=%s", (name,))
-        with conn.cursor().copy(
-            "COPY evidence_v1.documents(dataset,external_id,fields,terms) FROM STDIN"
-        ) as copy:
-            for key, (fields, terms) in rows.items():
-                copy.write_row((name, key, Jsonb(fields), terms))
-    return info
+        return result.fetchall()
 
 
-def ready() -> None:
-    with connect() as conn:
-        conn.execute("""SELECT d.revision, r.fields, r.search
-            FROM evidence_v1.datasets d JOIN evidence_v1.documents r
-            ON r.dataset=d.name LIMIT 0""")
-
-
-def catalog(scope: tuple[str, ...]) -> list[Metadata]:
-    with connect() as conn:
-        return [
-            Metadata(name=n, revision=r, records=c, headers=h)
-            for n, r, c, h in conn.execute(
-                "SELECT name,revision,records,headers FROM evidence_v1.datasets WHERE name=ANY(%s) ORDER BY name",
-                (list(scope),),
-            )
-        ]
-
-
-def search(scope: tuple[str, ...], name: str, query: str, limit: int) -> Results:
-    words = list(dict.fromkeys(tokens(query)))
-    if not words or len(words) > 32 or len(query) > 256 or not 1 <= limit <= 10:
-        raise ValueError("invalid search bounds")
-    if name not in scope:
+def metadata(name):
+    if not (items := catalog(name=name)):
         raise LookupError
-    # A single statement keeps revision and hits in the same MVCC snapshot.
+    return items[0]
+
+
+def _field(meta, col, args):
+    if col == "external_id":
+        return "external_id"
+    if col not in meta.headers:
+        raise ValueError("Unknown column")
+    args.append(col)
+    return "(fields->>%s)"
+
+
+def _number(expr):
+    return f"(CASE WHEN {expr} ~ '^[+-]?[0-9]{{1,32}}([.][0-9]{{1,12}})?$' THEN {expr}::numeric END)"
+
+
+def _where(meta, filters):
+    args = [meta.name, meta.generation]
+    condition = "dataset=%s AND EXISTS (SELECT FROM evidence_v1.datasets d WHERE d.name=dataset AND generation=%s AND published AND NOT archived)"
+    operators = {"gt": ">", "gte": ">=", "lt": "<", "lte": "<="}
+    for item in filters or []:
+        field = _field(meta, item.column, args)
+        if item.op == "eq":
+            condition += f" AND {field}=%s"
+        else:
+            if not re.fullmatch(r"[+-]?[0-9]{1,32}(?:[.][0-9]{1,12})?", item.value):
+                raise ValueError("Numeric comparison required")
+            if field != "external_id":
+                args.append(item.column)
+            condition += f" AND {_number(field)} {operators[item.op]} %s::numeric"
+        args.append(item.value)
+    return condition, args
+
+
+def aggregate(
+    name: str,
+    operation: Operation,
+    column: str | None = None,
+    group_by: str | None = None,
+    filters: Filters | None = None,
+) -> Summary:
+    meta = metadata(name)
+    if operation not in {"count", "sum", "min", "max", "avg"} or (
+        operation != "count" and not column
+    ):
+        raise ValueError("Invalid metric")
+    group_args = []
+    group = _field(meta, group_by, group_args) if group_by else "NULL::text"
+    measure = _field(meta, column, group_args) if column else "NULL::text"
+    where, args = _where(meta, filters)
+    metric = "count(*)" if operation == "count" else f"{operation}(n)"
+    grouping = "GROUP BY g ORDER BY count(*) DESC,g" if group_by else ""
     with connect() as conn:
         rows = conn.execute(
-            """
-          WITH q AS (SELECT to_tsquery('simple', %s) AS expr)
-          SELECT d.revision,h.external_id,h.fields,h.score
-          FROM evidence_v1.datasets d CROSS JOIN q
-          LEFT JOIN LATERAL (
-            SELECT external_id,fields,ts_rank(search,q.expr,32)
-               + (external_id=%s)::int AS score
-            FROM evidence_v1.documents
-            WHERE dataset=d.name AND search @@ q.expr
-            ORDER BY score DESC,external_id COLLATE "C" LIMIT %s
-          ) h ON true WHERE d.name=%s
-        """,
-            (" | ".join(words), query.strip(), limit, name),
+            f"""WITH base AS (SELECT {group} g,{measure} v FROM evidence_v1.documents WHERE {where}),
+            numbers AS (SELECT g,{_number("v")} n FROM base)
+            SELECT {"g" if group_by else "NULL"},{metric}::text,count(*),count(n) FROM numbers {grouping} LIMIT 51""",
+            group_args + args,
         ).fetchall()
-    if not rows:
-        raise LookupError
+    return Summary(
+        dataset=name,
+        revision=meta.revision,
+        truncated=len(rows) > 50,
+        buckets=[
+            Bucket(group=g, value=v, rows=r, numeric_rows=n) for g, v, r, n in rows[:50]
+        ],
+    )
+
+
+def search(
+    name: str,
+    query: str,
+    limit: int,
+    method: Method = "auto",
+    filters: Filters | None = None,
+) -> Results:
+    words = list(dict.fromkeys(tokens(query)))
+    if (
+        len(words) > 32
+        or len(query) > 256
+        or not 1 <= limit <= 10
+        or (not words and not filters)
+    ):
+        raise ValueError("Invalid query")
+    meta = metadata(name)
+    if method == "auto":
+        method = "hybrid" if meta.encoder else "lexical"
+    if not words:
+        method = "lexical"
+    if method not in ("lexical", "dense", "hybrid"):
+        raise ValueError("Unknown method")
+    vector = None
+    floor = 0.0
+    if method != "lexical":
+        if not meta.encoder or meta.encoder != embeddings.fingerprint():
+            raise ValueError("Index and query encoder differ")
+        vector = embeddings.embed([query], query=True)[0]
+        floor = float(
+            os.getenv("MIN_COSINE")
+            or ("0.82" if meta.encoder.startswith("e5:") else "0.45")
+        )
+    where, args = _where(meta, filters)
+    # Exact pgvector scan over the authorized filter. No ANN post-filter loss.
+    with connect() as conn:
+        rows = conn.execute(
+            f"""
+        WITH q AS (SELECT to_tsquery('simple',nullif(%s,'')) expr, %s::vector vec,%s::text needle),
+        candidates AS NOT MATERIALIZED (SELECT * FROM evidence_v1.documents WHERE {where}),
+        lex AS (
+           SELECT external_id,ts_rank(search,expr,32) rank_score
+           FROM candidates,q WHERE %s AND (expr IS NULL OR search @@ expr OR external_id=needle)
+           ORDER BY (external_id=needle) DESC,rank_score DESC,external_id LIMIT 50),
+        sem AS (
+           SELECT external_id,1-(embedding <=> vec) similarity
+           FROM candidates,q WHERE vec IS NOT NULL AND embedding IS NOT NULL
+           ORDER BY embedding <=> vec,external_id LIMIT 50),
+        ranks AS (
+           SELECT external_id, row_number() OVER (ORDER BY (external_id=needle) DESC,rank_score DESC,external_id) pos FROM lex,q
+           UNION ALL SELECT external_id,row_number() OVER (ORDER BY similarity DESC,external_id) FROM sem WHERE similarity>=%s),
+        fused AS (SELECT external_id,sum(1.0/(60+pos)) score FROM ranks GROUP BY external_id)
+        SELECT c.external_id,c.fields,f.score FROM fused f JOIN candidates c USING(external_id),q
+        ORDER BY (c.external_id=needle) DESC,score DESC,c.external_id LIMIT %s
+        """,
+            (
+                " | ".join(words),
+                vector,
+                query.strip(),
+                *args,
+                method != "dense",
+                floor,
+                limit,
+            ),
+        ).fetchall()
     return Results(
         dataset=name,
-        revision=rows[0][0],
-        hits=[
-            Hit(external_id=k, fields=f, score=s)
-            for _, k, f, s in rows
-            if k is not None
-        ],
+        revision=meta.revision,
+        method=method,
+        hits=[Hit(external_id=k, fields=f, score=s) for k, f, s in rows],
     )

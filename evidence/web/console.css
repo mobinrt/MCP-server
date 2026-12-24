@@ -1,0 +1,269 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f6f7f5;
+  color: #182a26;
+  font:
+    15px/1.55 system-ui,
+    sans-serif;
+}
+body:dir(rtl) {
+  font-family: Tahoma, system-ui, sans-serif;
+}
+header,
+.line,
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+header {
+  background: white;
+  border-bottom: 1px solid #dfe5e1;
+  padding: 16px max(5%, (100vw - 1200px)/2);
+}
+.brand {
+  font-weight: 720;
+  letter-spacing: -0.7px;
+  font-size: 21px;
+}
+.space {
+  flex: 1;
+}
+main {
+  width: min(90%, 1200px);
+  margin: 38px auto;
+}
+h1 {
+  font-size: clamp(23px, 3vw, 32px);
+  line-height: 1.2;
+  letter-spacing: -0.8px;
+  margin: 12px 0;
+}
+h2 {
+  font-size: 18px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+p,
+small,
+label,
+summary {
+  color: #5d706b;
+  font-size: 14px;
+}
+label {
+  display: block;
+  font-weight: 500;
+  margin: 14px 0 4px;
+}
+button,
+input,
+select {
+  font: inherit;
+  background: white;
+  border: 1px solid #d6dfdc;
+  border-radius: 9px;
+  padding: 10px 13px;
+  color: inherit;
+}
+button,
+summary {
+  cursor: pointer;
+  font-weight: 550;
+  font-size: 14px;
+}
+button:hover {
+  background: #edf4ee;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+input:not([type="checkbox"]),
+select {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  margin-top: 5px;
+}
+input:focus,
+select:focus,
+button:focus-visible {
+  outline: 2px solid #2a9279;
+  outline-offset: 2px;
+}
+.primary {
+  background: #14644f;
+  color: white;
+  border-color: #14644f;
+  white-space: nowrap;
+}
+.primary:hover {
+  background: #104c3c;
+}
+.panel,
+dialog,
+.record {
+  border: 1px solid #dbe3df;
+  background: white;
+  border-radius: 16px;
+  padding: 26px;
+  box-shadow: 0 3px 6px #203c3004;
+}
+#login,
+dialog {
+  max-width: 440px;
+  width: 95%;
+  padding: 34px;
+}
+#login {
+  margin: 12vh auto 0;
+}
+#login button,
+#import .primary {
+  margin-top: 20px;
+  width: 100%;
+}
+.eyebrow,
+#total {
+  font-weight: 700;
+  color: #14644f;
+  letter-spacing: 1px;
+  font-size: 12px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 235px minmax(0, 1fr);
+  gap: 34px;
+  margin-top: 24px;
+}
+aside {
+  padding-top: 10px;
+}
+#total {
+  background: #e2ece7;
+  padding: 2px 9px;
+  border-radius: 12px;
+}
+#datasets {
+  margin: 15px 0;
+}
+#datasets button {
+  width: 100%;
+  text-align: start;
+  margin: 3px 0;
+  border-color: transparent;
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+#datasets button.active,
+#datasets button:hover,
+.answer {
+  background: #e0efe8;
+  color: #165946;
+}
+small {
+  display: block;
+  font-weight: 400;
+}
+.grid,
+dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+details {
+  margin-top: 18px;
+  border-top: 1px solid #e8edea;
+  padding-top: 16px;
+}
+#question {
+  margin: 0;
+  font-size: 16px;
+}
+#manage button {
+  margin-inline-start: 5px;
+  padding: 6px 9px;
+}
+.record,
+.answer {
+  margin-top: 15px;
+  padding: 19px 24px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.record b {
+  font: 600 14px monospace;
+  color: #14644f;
+}
+dt {
+  font-size: 12px;
+  color: #667970;
+}
+dd {
+  margin: 3px 0 0;
+  white-space: pre-wrap;
+}
+dialog::backdrop {
+  background: #142c2580;
+}
+#status,
+#progress {
+  font-weight: 600;
+  text-align: center;
+  color: #14644f;
+}
+.error {
+  color: #a53627 !important;
+}
+#status:not(:empty) {
+  position: fixed;
+  bottom: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: white;
+  box-shadow: 0 3px 24px #172f2720;
+  border-radius: 12px;
+  padding: 12px 22px;
+}
+#tools button {
+  margin-top: 8px;
+}
+#tools label {
+  overflow-wrap: anywhere;
+}
+[hidden] {
+  display: none !important;
+}
+@media (max-width: 760px) {
+  .layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+  .grid,
+  dl {
+    grid-template-columns: 1fr 1fr;
+  }
+  .line {
+    flex-wrap: wrap;
+  }
+  #question {
+    flex: 1;
+  }
+  header small {
+    display: none;
+  }
+  .panel {
+    padding: 18px;
+  }
+  main {
+    margin-top: 18px;
+  }
+  #datasets {
+    max-height: 180px;
+    overflow: auto;
+  }
+}

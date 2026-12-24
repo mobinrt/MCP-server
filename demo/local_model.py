@@ -1,6 +1,7 @@
-"""One-request loopback fixture for the synthetic demo. Never expose as a service."""
+"""Bounded loopback fixture for the synthetic demo. Never expose as a service."""
 
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -41,5 +42,6 @@ class Handler(BaseHTTPRequestHandler):
 
 with HTTPServer(("127.0.0.1", 18913), Handler) as fixture:
     fixture.timeout = 120
-    print("Ready for one local model request", flush=True)
-    fixture.handle_request()
+    print("Ready for local model requests", flush=True)
+    for _ in range(int(os.getenv("DEMO_REQUESTS", "1"))):
+        fixture.handle_request()
