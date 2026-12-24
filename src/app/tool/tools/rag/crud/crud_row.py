@@ -35,7 +35,7 @@ async def bulk_upsert_rows(
     )
 
     res = await session.execute(stmt)
-    
+
     mapping: Dict[str, int] = {}
 
     for row in res.fetchall():

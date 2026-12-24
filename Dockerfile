@@ -22,5 +22,4 @@ USER appuser
 
 EXPOSE 8000
 
-
-CMD ["python", "main.py"]
+CMD ["fastmcp", "run", "main.py:async_init", "--transport", "http", "--port", "8000"]

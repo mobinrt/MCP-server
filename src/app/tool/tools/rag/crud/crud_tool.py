@@ -1,15 +1,15 @@
-import asyncio
 from typing import Optional, List
 from sqlalchemy import select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.app.tool.tools.rag.models import ToolRegistry  
+from src.app.tool.tools.rag.models import ToolRegistry
 from src.config.logger import logging
 from src.enum.executor import Executor
 from src.helpers.object_to_dict import model_to_dict
 
 logger = logging.getLogger(__name__)
+
 
 async def create_tool_registry(
     session: AsyncSession,
@@ -32,7 +32,7 @@ async def create_tool_registry(
         )
         session.add(tool)
         await session.commit()
-        return model_to_dict(tool) 
+        return model_to_dict(tool)
     except SQLAlchemyError:
         await session.rollback()
         raise
@@ -44,7 +44,7 @@ async def delete_tool_registry(session: AsyncSession, tool_name: str) -> bool:
         stmt = delete(ToolRegistry).where(ToolRegistry.name == tool_name)
         result = await session.execute(stmt)
         await session.commit()
-        
+
         if result.rowcount:
             return True
         logger.warning(f"ToolRegistry entry not found: {tool_name}")
@@ -69,7 +69,7 @@ async def set_tool_enable_status(
         result = await session.execute(stmt)
         row = result.scalar_one_or_none()
         await session.commit()
-        
+
         if row:
             logger.info(f"Updated {tool_name} enabled={enabled}")
         else:
@@ -95,7 +95,7 @@ async def change_tool_adapter(
         result = await session.execute(stmt)
         row = result.scalar_one_or_none()
         await session.commit()
-        
+
         if row:
             logger.info(f"Changed adapter for {tool_name} → {adapter}")
         else:

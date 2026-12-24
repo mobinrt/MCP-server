@@ -40,7 +40,7 @@ services:
       - ./logs:/app/logs
       - ./hf_cache:/root/.cache/huggingface 
       - ./chroma_data:/app/chroma_data
-    command: python main.py
+    command: fastmcp run main.py:async_init --transport http --port 8001
     ports:
       - "8000:8000"
 
