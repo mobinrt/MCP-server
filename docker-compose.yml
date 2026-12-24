@@ -1,71 +1,55 @@
-version: "3.9"
-
+name: csv-evidence
+x-service: &service
+  build: .
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  pids_limit: 128
+  depends_on:
+    db:
+      condition: service_healthy
 services:
-  postgres:
-    image: postgres:15
-    container_name: postgres
-    restart: always
+  db:
+    image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
     environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
-    ports:
-      - "5432:5432"
+      POSTGRES_DB: evidence
+      POSTGRES_PASSWORD: ${EVIDENCE_ADMIN_PASSWORD:?required}
+      READER_PASSWORD: ${EVIDENCE_READER_PASSWORD:?required}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-
-  redis:
-    image: redis:7
-    container_name: redis
-    restart: always
-    ports:
-      - "6379:6379"
-
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: app
-    restart: always
-    user: "1000:1000"
-    depends_on:
-      - postgres
-      - redis
+      - snapshots:/var/lib/postgresql/data
+      - ./evidence/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./init-reader.sh:/docker-entrypoint-initdb.d/02-reader.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "evidence"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  server:
+    <<: *service
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
-      CHROMA_DB_PATH: /app/chroma_data  
-      EMBEDDING_MODEL: intfloat/multilingual-e5-base
-    volumes:
-      - ./logs:/app/logs
-      - ./hf_cache:/root/.cache/huggingface 
-      - ./chroma_data:/app/chroma_data
-    command: fastmcp run main.py:async_init --transport http --port 8001
-    ports:
-      - "8000:8000"
-
-  celery:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: celery
-    restart: always
-    user: appuser
-    depends_on:
-      - redis
-      - postgres
+      PGHOST: db
+      PGUSER: evidence_reader
+      PGDATABASE: evidence
+      PGPASSWORD: ${EVIDENCE_READER_PASSWORD:?required}
+      EVIDENCE_KEY: ${EVIDENCE_KEY:?required}
+      EVIDENCE_DATASETS: ${EVIDENCE_DATASETS:-places}
+      EVIDENCE_HOSTS: ${EVIDENCE_HOSTS:-}
+      EVIDENCE_ORIGINS: ${EVIDENCE_ORIGINS:-}
+    ports: ["127.0.0.1:${EVIDENCE_PORT:-8765}:8765"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/ready',timeout=5)"]
+      interval: 5s
+      timeout: 7s
+      retries: 10
+  operator:
+    <<: *service
+    profiles: [admin]
     environment:
-      DATABASE_URL: ${DATABASE_URL}
-      REDIS_URL: ${REDIS_URL}
-      CHROMA_DB_PATH: /app/chroma_data
-      EMBEDDING_MODEL: intfloat/multilingual-e5-base
-    volumes:
-      - ./logs:/app/logs
-      - ./hf_cache:/root/.cache/huggingface
-      - ./chroma_data:/app/chroma_data
-    command: celery -A src.services.worker worker -l info
-
+      PGHOST: db
+      PGUSER: postgres
+      PGDATABASE: evidence
+      PGPASSWORD: ${EVIDENCE_ADMIN_PASSWORD:?required}
+    command: ["migrate"]
 volumes:
-  postgres_data:
-  hf_cache:
-  chroma_data:
+  snapshots:

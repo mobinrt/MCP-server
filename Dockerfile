@@ -1,25 +1,15 @@
-FROM python:3.12-slim
-
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2 AS build
 WORKDIR /app
+RUN pip install --no-cache-dir uv==0.9.5
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --no-install-project --no-python-downloads
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential libpq-dev curl \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-
-# cache pip installs
-RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-cache-dir -r requirements.txt
-
-COPY . .
-
-# --- Add non-root user ---
-# Create a system group and user
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
-
-USER appuser
-
-EXPOSE 8000
-
-CMD ["fastmcp", "run", "main.py:async_init", "--transport", "http", "--port", "8000"]
+FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
+WORKDIR /app
+COPY --from=build /app/.venv .venv
+COPY evidence evidence
+ENV PATH="/app/.venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1 EVIDENCE_BIND=0.0.0.0
+USER 10001:10001
+EXPOSE 8765
+ENTRYPOINT ["python","-m","evidence"]
+CMD ["http"]

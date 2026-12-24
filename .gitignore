@@ -218,3 +218,8 @@ __marimo__/
 csv/
 chroma_data/
 postgres_data/
+.audit/
+.secrets/
+
+.venv-evidence/
+*.dump

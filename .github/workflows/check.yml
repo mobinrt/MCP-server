@@ -1,0 +1,46 @@
+name: verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+        env:
+          POSTGRES_DB: evidence_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['127.0.0.1:5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: evidence_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.9.5
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked pytest -q
+      - name: Check runtime advisories
+        run: |
+          uv export --locked --no-dev --no-emit-project -o /tmp/runtime.txt
+          uvx pip-audit==2.10.1 --disable-pip --no-deps -r /tmp/runtime.txt
+      - name: Smoke-test fresh Compose install
+        run: |
+          sh demo/configure.sh
+          export COMPOSE_ENV_FILES=.secrets/demo.env
+          docker compose --profile admin build
+          docker compose up --wait
+          docker compose run --rm -T operator ingest places < demo/places.csv
+          source .secrets/demo.env
+          export EVIDENCE_KEY EVIDENCE_URL=http://127.0.0.1:8765/mcp
+          uv run --locked python benchmark.py
